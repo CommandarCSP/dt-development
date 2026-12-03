@@ -155,3 +155,52 @@ node scripts/readmeCatalog.mjs --write            # README 전체 목록(머리�
 - [ ] 같은 규칙을 두 곳에 적지 않았다(원본 하나)
 - [ ] 스킬 300줄·명령 40줄 이하
 - [ ] 버전은 릴리즈할 때만 `node scripts/release.mjs <patch|minor|major> --write`로 올린다(4곳 + CHANGELOG). 커밋·태그는 확인 뒤
+
+## 7. 개발 환경과 검증
+
+스킬·규칙·스크립트는 모두 텍스트와 작은 `.mjs` 헬퍼로 이루어져 있다. 빌드(코드를 실행 가능한 형태로 미리 묶어 두는 과정) 없이 Node만으로 테스트가 돈다.
+
+```bash
+npm test        # tests/ · skills/*/tests/ · hooks/tests/ 전부
+npm run scan    # 금칙어 스캔(이메일·cloudId 내장 규칙)
+```
+
+- push·PR마다 GitHub Actions가 같은 두 명령을 Node 22로 돌린다.
+- 스킬이 실제로 원하는 대로 움직이는지는 `evals/`의 평가로 본다. 예제 프로젝트에서 스킬을 실행하고, 같은 입력이면 늘 같은 점수를 내는 채점기로 결과를 본다. 실행에 비용이 들어 CI에는 넣지 않고 손으로 돌린다(`evals/README.md`).
+- 조직별 금칙어(회사·고객사 이름 등)는 목록 자체가 식별자라 저장소에 넣지 않는다. 저장소 밖 JSON을 `DT_FORBIDDEN_RULES=<파일> npm test`로 넘기고, CI에는 저장소 Secret `DT_FORBIDDEN_RULES_JSON`에 같은 JSON을 넣는다. 형식은 `scripts/scanForbidden.mjs` 머리 주석에 있다.
+- 버전 올리기는 `node scripts/release.mjs <patch|minor|major>`로 한다. 기본은 바뀔 곳만 보여 주는 미리보기이고, `--write`를 붙이면 버전이 적힌 곳과 CHANGELOG를 한 번에 바꾼다. 커밋·태그는 사람이 확인한 뒤 한다.
+
+이 플러그인은 사내 저장소에서 다듬어 온 것을 공개판으로 분리한 것이다. 작업 기록·위키 문서 규칙은 일반 프로젝트용 팀 정책(`docs/policies/TP-002`·`TP-003`)이 기본이고, 조직마다 다른 규칙은 프리셋·설정으로 고른다.
+
+## 8. 설계 메모
+
+**왜 얇은 에이전트인가.** 서브에이전트(`agents/`)는 절차를 자기 안에 베껴 넣지 않고, 실행 시점에 `${CLAUDE_PLUGIN_ROOT}` 아래 문서(스킬 본문, `docs/refs/`의 참조 문서)를 직접 읽는다. 규칙을 두 곳에 나눠 적으면 한쪽만 고치고 다른 쪽을 잊는 일이 생기기 때문에, 절차의 단일 진실 원천(SOT)을 한 곳에만 둔다.
+
+**왜 규칙을 `docs/refs/`에 모아 두는가.** 한국어 문장 규칙(`readable-writing.md`), EARS 명세 패턴(`ears-patterns.md`) 같은 판정 기준은 여러 스킬이 함께 참조한다. 스킬마다 복사해 두면 버전이 어긋나므로, 참조 문서를 한곳에 두고 스킬은 그 경로만 가리킨다.
+
+**왜 사람에게 묻는 쪽이 하나인가.** 워커 에이전트는 사용자에게 직접 묻지 않고, 정해야 할 것을 `needsDecision`으로 돌려준다. 조율하는 스킬이 그것을 모아 한 번에 묻는다. 질문이 여기저기서 튀어나오지 않고, 같은 질문을 두 번 받지 않는다.
+
+**에이전트 비용.** 에이전트는 턴마다 그때까지 쌓인 맥락을 다시 읽어서, 비용은 대략 맥락 크기 × 턴 수다. `node scripts/agentCost.mjs <세션 폴더>`로 에이전트별 턴·맥락·환산 비용을 잴 수 있다. 대표 흐름의 기준선과 줄인 방법은 [`docs/specs/2026-11-27-agent-cost-baseline.md`](docs/specs/2026-11-27-agent-cost-baseline.md)에 있다.
+
+## 9. 참조 문서 지도
+
+스킬과 에이전트가 함께 따르는 규칙은 `docs/`에 한 벌씩만 둔다. 동작이 궁금하거나 규칙을 바꾸고 싶을 때 여기서 찾는다.
+
+| 묶음 | 문서 | 무엇을 정하나 |
+|---|---|---|
+| 설정 | [config-schema.md](docs/refs/config-schema.md) | 공통 설정 `.dt.json`의 키 전체 |
+| | [stack-config.md](docs/refs/stack-config.md) · [stack-config-bootstrap.md](docs/refs/stack-config-bootstrap.md) · [stack-precheck.md](docs/refs/stack-precheck.md) | 스택 설정 키, 없을 때 만드는 절차, 시작 전 점검 |
+| | [doc-output.md](docs/refs/doc-output.md) | 가이드·핸드북 PDF 출력 설정 |
+| 연동 | [tracker-adapter.md](docs/refs/tracker-adapter.md) · [wiki-adapter.md](docs/refs/wiki-adapter.md) | 트래커·위키에 하는 일과 종류별 지원 상태 |
+| | [atlassian-mcp.md](docs/refs/atlassian-mcp.md) | Jira·Confluence 도구 대응표(MCP v1·v2) |
+| | [ux-sources.md](docs/refs/ux-sources.md) | Figma·Notion·Confluence·PDF·Markdown 읽는 법과 출처 표기 |
+| 스펙 | [spec-pipeline.md](docs/refs/spec-pipeline.md) | FE·BE 스펙이 함께 밟는 단계(정의서 게이트·헤더·변경 전파) |
+| | [ears-patterns.md](docs/refs/ears-patterns.md) · [fe-spec-checklist.md](docs/refs/fe-spec-checklist.md) · [interaction-integrity.md](docs/refs/interaction-integrity.md) | 요구사항 문장 패턴, FE 스펙 점검표, 화면 사이 상호작용 |
+| | [upward-alignment.md](docs/refs/upward-alignment.md) · [api-conventions.md](docs/refs/api-conventions.md) | 실제 계약을 정의서에 올려 맞추는 법, URL 규칙 프리셋 |
+| | [artifact-contract.md](docs/refs/artifact-contract.md) | 산출물마다 누가 쓰고 누가 읽는가 |
+| 코드·리뷰 | [review-engine.md](docs/refs/review-engine.md) · [coding-discipline.md](docs/refs/coding-discipline.md) | 리뷰 엔진 구조, 판단으로 지키는 코딩 규율 4원칙 |
+| | [decision-log-comments.md](docs/refs/decision-log-comments.md) · [docker-runtime-hints.md](docs/refs/docker-runtime-hints.md) | 코드 안 결정 로그 주석, Testcontainers 환경 힌트 |
+| 글쓰기·질문 | [readable-writing.md](docs/refs/readable-writing.md) · [askquestion-principle.md](docs/refs/askquestion-principle.md) | 한국어 문장 규칙, 사용자에게 묻는 질문의 형식 |
+| 운영 | [orchestration-policy.md](docs/orchestration-policy.md) · [skill-sdd-layering.md](docs/skill-sdd-layering.md) | 에이전트 분배·질문·반환 규약, 전역 규칙과 프로젝트 기술의 우선순위 |
+| | [compat-policy.md](docs/refs/compat-policy.md) | 버전의 뜻과 산출물 형식이 바뀔 때의 규칙 |
+| 팀 정책 | [TP-001](docs/policies/TP-001-decision-records.md) · [TP-002](docs/policies/TP-002-task-records.md) · [TP-003](docs/policies/TP-003-wiki-docs.md) | 결정 기록, 작업 기록, 위키 문서 규칙 |
